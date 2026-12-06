@@ -21,7 +21,7 @@ func bfs_to_corner(graph map[string]map[string]bool, start string, corner_nodes 
 	visited := map[string]bool{start: true}
 	queue := []string{start}
 	var order []string
-	
+
 	for len(queue) > 0 {
 		node := queue[0]
 		queue = queue[1:]
@@ -130,5 +130,5 @@ func main() {
 	}
 
 	fmt.Println("final max: ", maxLength, "for light ", maxLight)
-	
+
 }
