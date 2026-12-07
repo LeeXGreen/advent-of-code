@@ -45,7 +45,7 @@ func find_location(name string, positions map[string]Position, locations map[str
 	var pair Pair
 	switch p.Type {
 	case PositionAbsolute:
-                pair = Pair{X: p.X, Y: p.Y}
+		pair = Pair{X: p.X, Y: p.Y}
 	case PositionRelative:
 		resolvedLocation := find_location(p.LocationOne, positions, locations)
 		newX := resolvedLocation.X + p.X
@@ -67,8 +67,6 @@ func find_location(name string, positions map[string]Position, locations map[str
 	locations[name] = pair
 	return pair
 }
-
-
 
 func main() {
 	// 1. Open the file
