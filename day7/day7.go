@@ -61,7 +61,8 @@ func find_location(name string, positions map[string]Position, locations map[str
 
 		pair = Pair{X: newX, Y: newY}
 	default:
-		panic("behavior not encoded!")
+		errMsg := fmt.Sprintf("behavior not encoded for type=%d obj=%v", p.Type, p)
+		panic(errMsg)
 	}
 
 	locations[name] = pair
@@ -153,6 +154,7 @@ func main() {
 	shovelPair := find_location("SHOVEL", positions, locations)
 	fmt.Println("SHOVEL is at %v", shovelPair)
 
-	xPair := find_location("X", positions, locations)
-	fmt.Println("X is at %v", xPair)
+	//this doesn't work because we need to extrapolate information that isn't explicit :(
+	//xPair := find_location("X", positions, locations)
+	//fmt.Println("X is at %v", xPair)
 }
