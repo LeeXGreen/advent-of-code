@@ -38,7 +38,7 @@ func rotate(startingPosition int, dialSize int, direction Direction, amount int)
 		return newPosition
 	case Right:
 		newPosition := startingPosition + amount
-		if newPosition > dialSize - 1 {
+		if newPosition > dialSize-1 {
 			newPosition -= dialSize
 		}
 		return newPosition
