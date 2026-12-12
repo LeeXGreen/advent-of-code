@@ -21,32 +21,32 @@ func find_characters(line string, c rune) []int {
 	return rv
 }
 
-func split_tachyons(tachyonLocations map[int]bool, indexesOfSplitters []int) int {
-	toAdd := make([]int, 0)
+func split_tachyons(tachyonLocations map[int]int, indexesOfSplitters []int) int {
+	toAdd := make(map[int]int)
 	toRemove := make([]int, 0)
 
 	numSplits := 0
 
 	for _, s := range indexesOfSplitters {
-		if tachyonLocations[s] {
+		if tachyonLocations[s] > 0 {
 			left := s-1
 			right := s+1
 
 			numSplits++
 
-			toAdd = append(toAdd, left)
-			toAdd = append(toAdd, right)
+			toAdd[left] += tachyonLocations[s]
+			toAdd[right] += tachyonLocations[s]
 
 			toRemove = append(toRemove, s)
 		}
 	}
 
 	for _, rem := range toRemove {
-		tachyonLocations[rem] = false
+		tachyonLocations[rem] = 0
 	}
 
-	for _, add := range toAdd {
-		tachyonLocations[add] = true
+	for add, amount := range toAdd {
+		tachyonLocations[add] += amount
 	}
 
 	return numSplits
@@ -76,7 +76,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	tachyonLocations := make(map[int]bool)
+	tachyonLocations := make(map[int]int)
 	firstLine := true
 	numSplits := 0
 
@@ -87,7 +87,7 @@ func main() {
 				errMsg := fmt.Sprintf("didn't find an S in %s", line)
 				panic(errMsg)
 			}
-			tachyonLocations[indexesOfStarts[0]] = true
+			tachyonLocations[indexesOfStarts[0]] = 1
 
 			fmt.Println("tachyons located at:", tachyonLocations)
 
@@ -96,15 +96,22 @@ func main() {
 			indexesOfSplitters := find_characters(line, '^')
 			if len(indexesOfSplitters) < 1 {
 				// no splitters, skip to the next line
-				fmt.Println("continuing through this line")
+				//fmt.Println("continuing through this line")
 			} else {
+				fmt.Println("found splitters at:", indexesOfSplitters)
 				thisSplits := split_tachyons(tachyonLocations, indexesOfSplitters)
 				numSplits += thisSplits
 				fmt.Println("after split, tachyons located at:", tachyonLocations)
 			}
-
 		}
 	}
 
 	fmt.Println("we split", numSplits, "times")
+
+	numTimelines := 0
+	for _, timelines := range tachyonLocations {
+		numTimelines += timelines
+	}
+
+	fmt.Println("we had", numTimelines, "timelines")
 }
