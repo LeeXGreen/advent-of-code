@@ -15,12 +15,11 @@ type Coordinate struct {
 }
 
 func absInt(x int) int {
-    if x < 0 {
-        return -x
-    }
-    return x
+	if x < 0 {
+		return -x
+	}
+	return x
 }
-
 
 func load_regions_from_file(filename string) [][]string {
 	var regions = make([][]string, 0)
@@ -99,14 +98,14 @@ func getNeighbors(graphData []string, coord Coordinate) []Coordinate {
 	if coord.Y > 0 {
 		topNeighbor := graphData[coord.Y-1][coord.X]
 		if topNeighbor == '.' || topNeighbor == 'S' {
-			topCoord := Coordinate{X:coord.X, Y:coord.Y-1}
+			topCoord := Coordinate{X: coord.X, Y: coord.Y - 1}
 			coords = append(coords, topCoord)
 		}
 	}
-	if coord.Y < len(graphData) - 1 {
+	if coord.Y < len(graphData)-1 {
 		bottomNeighbor := graphData[coord.Y+1][coord.X]
 		if bottomNeighbor == '.' || bottomNeighbor == 'S' {
-			bottomCoord := Coordinate{X:coord.X, Y:coord.Y+1}
+			bottomCoord := Coordinate{X: coord.X, Y: coord.Y + 1}
 			coords = append(coords, bottomCoord)
 		}
 	}
@@ -114,14 +113,14 @@ func getNeighbors(graphData []string, coord Coordinate) []Coordinate {
 	if coord.X > 0 {
 		leftNeighbor := graphData[coord.Y][coord.X-1]
 		if leftNeighbor == '.' || leftNeighbor == 'S' {
-			leftCoord := Coordinate{X:coord.X-1, Y:coord.Y}
+			leftCoord := Coordinate{X: coord.X - 1, Y: coord.Y}
 			coords = append(coords, leftCoord)
 		}
 	}
-	if coord.X < len(graphData) - 1 {
+	if coord.X < len(graphData)-1 {
 		rightNeighbor := graphData[coord.Y][coord.X+1]
 		if rightNeighbor == '.' || rightNeighbor == 'S' {
-			rightCoord := Coordinate{X:coord.X+1, Y:coord.Y}
+			rightCoord := Coordinate{X: coord.X + 1, Y: coord.Y}
 			coords = append(coords, rightCoord)
 		}
 	}
@@ -130,16 +129,16 @@ func getNeighbors(graphData []string, coord Coordinate) []Coordinate {
 }
 
 func manhattanDistance(coordOne Coordinate, coordTwo Coordinate) float64 {
-	intVal := absInt(coordTwo.X - coordOne.X) + absInt(coordTwo.Y - coordOne.Y)
+	intVal := absInt(coordTwo.X-coordOne.X) + absInt(coordTwo.Y-coordOne.Y)
 	return float64(intVal)
 }
 
 func setDefault[K comparable, V any](m map[K]V, key K, def V) V {
-    if val, ok := m[key]; ok {
-        return val
-    }
-    m[key] = def
-    return def
+	if val, ok := m[key]; ok {
+		return val
+	}
+	m[key] = def
+	return def
 }
 
 func reconstructPath(history map[Coordinate]Coordinate, current Coordinate) []Coordinate {
@@ -268,8 +267,8 @@ func write_region(outputRegions [][]string, graphData []string, leftSide int, ri
 	outputRegions = append(outputRegions, make([]string, len(graphData), len(graphData)))
 
 	for y := 0; y < len(graphData); y++ {
-		runes := make([]rune, 0, rightSide + 1 - leftSide)
-		for x := leftSide; x < rightSide + 1; x++ {
+		runes := make([]rune, 0, rightSide+1-leftSide)
+		for x := leftSide; x < rightSide+1; x++ {
 			runes = append(runes, rune(graphData[y][x]))
 		}
 		outputRegions[regionIndex][y] = string(runes)
