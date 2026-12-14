@@ -1,268 +1,221 @@
 package main
 
+// Implemented using Claude Code with a local Qwen4 model
+// I solved part 1 without the use of LLMs! :)
+
 import (
 	"bufio"
 	"fmt"
 	"log"
 	"os"
-	"slices"
-	"strings"
+	"sort"
 	"strconv"
+	"strings"
 )
 
-func parse_condition(condition string) (string, int) {
-	conditionParts := strings.Split(condition, " ")
-	if len(conditionParts) < 3 {
-		return "", 0
-	}
+// An instruction is one of:
+//   acc = acc + X        (add)
+//   acc = X - acc        (sub)
+// optionally guarded by "if acc < C" or "if acc > C".
+//
+// Part 2 asks: how many starting values of acc produce a final acc of 2026?
+//
+// Strategy: walk the instructions backwards, maintaining the set of "before"
+// values that could lead to the target. Represent that set as a sorted list of
+// disjoint, non-adjacent integer intervals so huge ranges stay cheap.
 
-	comparator := conditionParts[1]
-	comparandStr := conditionParts[2]
+type iv struct{ lo, hi int64 }
 
-	comparandInt, err := strconv.Atoi(comparandStr)
-	if err != nil {
-		fmt.Println("conversion error:", err)
-		return "", 0
-	}
-
-	return comparator, comparandInt
+type instr struct {
+	subtract bool  // true: "X - acc"; false: "acc + X"
+	x        int64
+	cond     byte // 0 = none, '<' or '>'
+	c       int64
 }
 
-func reverse_lines(lines []string, desiredEndValue int) []int {
-	i := len(lines) - 1
-
-	validNumbers := []int{desiredEndValue}
-
-	for i >= 0 {
-		newValidNumbers := make([]int, 0, len(validNumbers))
-
-		line := lines[i]
-		fmt.Println("attempting to reverse", line, "starting with", validNumbers)
-		if strings.Contains(line, "if") {
-			// reversing a conditional line creates a split in the logic where we must follow both paths
-
-			parts := strings.Split(line, " if ")
-			if len(parts) > 1 {
-				operation := parts[0]
-				condition := parts[1]
-				fmt.Println("operation is", operation, "condition is", condition)
-				comparator, comparandInt := parse_condition(condition)
-
-				operationParts := strings.Split(operation, " = ")
-
-				additionParts := strings.Split(operationParts[1], " + ")
-				if len(additionParts) > 1 {
-					theInt, err := strconv.Atoi(additionParts[1])
-					if err != nil {
-						fmt.Println("Conversion error:", err)
-					} else {
-						fmt.Println("parsed successfuly as:", theInt)
-					}
-	
-					// reverse operation: vn = acc + theInt
-					// reverse operation: vn - theInt = acc
-					for _, vn := range validNumbers {
-						reversedOperationResult := vn - theInt
-
-						// see if reversing the result yields a number that matches the condition
-						// if so, we need to split and follow both paths
-						if condition_met(reversedOperationResult, comparator, comparandInt) {
-							newValidNumbers = append(newValidNumbers, reversedOperationResult)
-							newValidNumbers = append(newValidNumbers, vn)
-						} else {
-							newValidNumbers = append(newValidNumbers, vn)
-						}
-					}
-				}
-	
-				subtractionParts := strings.Split(operationParts[1], " - ")
-				if len(subtractionParts) > 1 {
-					theInt, err := strconv.Atoi(subtractionParts[0])
-					if err != nil {
-						fmt.Println("Conversion error:", err)
-					} else {
-						fmt.Println("parsed successfully as:", theInt)
-					}
-
-					// reverse operation: vn = theInt - acc
-					// reverse operation: vn + acc = theInt
-					// reverse operation: acc = theInt - vn
-					for _, vn := range validNumbers {
-						reversedOperationResult := theInt - vn
-						if condition_met(reversedOperationResult, comparator, comparandInt) {
-							newValidNumbers = append(newValidNumbers, reversedOperationResult)
-							newValidNumbers = append(newValidNumbers, vn)
-						} else {
-							newValidNumbers = append(newValidNumbers, vn)
-						}
-					}
-				}
-	
-				slices.Sort(newValidNumbers)
-				newValidNumbers = slices.Compact(newValidNumbers)
-				validNumbers = newValidNumbers
+func parseInstr(line string) instr {
+	cond := byte(0)
+	var c int64
+	op := line
+	if idx := strings.Index(line, " if "); idx >= 0 {
+		op = line[:idx]
+		condStr := line[idx+4:]
+		parts := strings.Fields(condStr)
+		if len(parts) >= 3 {
+			if parts[1] == "<" {
+				cond = '<'
 			} else {
-				panic("found if but can't split?")
+				cond = '>'
+			}
+			c, _ = strconv.ParseInt(parts[2], 10, 64)
+		}
+	}
+
+	eq := strings.Index(op, "=")
+	rhs := strings.TrimSpace(op[eq+1:])
+
+	var subtract bool
+	var x int64
+	if strings.Contains(rhs, " + ") {
+		parts := strings.Split(rhs, " + ")
+		x, _ = strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		subtract = false
+	} else if strings.Contains(rhs, " - ") {
+		parts := strings.Split(rhs, " - ")
+		x, _ = strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64)
+		subtract = true
+	}
+
+	return instr{subtract: subtract, x: x, cond: cond, c: c}
+}
+
+// shift every interval by d: [lo,hi] -> [lo+d, hi+d]
+func shift(ivs []iv, d int64) []iv {
+	out := make([]iv, len(ivs))
+	for i, v := range ivs {
+		out[i] = iv{v.lo + d, v.hi + d}
+	}
+	return out
+}
+
+// reflect the set about x: [lo,hi] -> [x-hi, x-lo]
+func reflect(ivs []iv, x int64) []iv {
+	out := make([]iv, len(ivs))
+	for i, v := range ivs {
+		out[i] = iv{x - v.hi, x - v.lo}
+	}
+	return out
+}
+
+// intersect with [c, inf)
+func clipAtLeast(ivs []iv, c int64) []iv {
+	var out []iv
+	for _, v := range ivs {
+		if v.hi < c {
+			continue
+		}
+		lo := v.lo
+		if lo < c {
+			lo = c
+		}
+		out = append(out, iv{lo, v.hi})
+	}
+	return out
+}
+
+// intersect with (-inf, c]
+func clipAtMost(ivs []iv, c int64) []iv {
+	var out []iv
+	for _, v := range ivs {
+		if v.lo > c {
+			continue
+		}
+		hi := v.hi
+		if hi > c {
+			hi = c
+		}
+		out = append(out, iv{v.lo, hi})
+	}
+	return out
+}
+
+// sort and merge overlapping/adjacent intervals
+func merge(ivs []iv) []iv {
+	if len(ivs) == 0 {
+		return nil
+	}
+	sort.Slice(ivs, func(i, j int) bool {
+		if ivs[i].lo != ivs[j].lo {
+			return ivs[i].lo < ivs[j].lo
+		}
+		return ivs[i].hi < ivs[j].hi
+	})
+	out := []iv{ivs[0]}
+	for _, v := range ivs[1:] {
+		last := &out[len(out)-1]
+		if v.lo <= last.hi+1 {
+			if v.hi > last.hi {
+				last.hi = v.hi
 			}
 		} else {
-			// reversing a non-conditional line just modifies the numbers
-			parts := strings.Split(line, " = ")
-			operation := parts[1]
-
-			fmt.Println("parsed as non-conditional, want to reverse", operation)
-	
-			operationParts := strings.Split(operation, " + ")
-			if len(operationParts) > 1 {
-				theInt, err := strconv.Atoi(operationParts[1])
-				if err != nil {
-					fmt.Println("Conversion error:", err)
-				} else {
-					fmt.Println("parsed successfully as:", theInt)
-				}
-
-				// reverse operation: vn = acc + theInt
-				// reverse operation: vn - theInt = acc
-				for _, vn := range validNumbers {
-					newValidNumbers = append(newValidNumbers, vn - theInt)
-				}
-			}
-	
-			operationParts = strings.Split(operation, " - ")
-			if len(operationParts) > 1 {
-				theInt, err := strconv.Atoi(operationParts[0])
-				if err != nil {
-					fmt.Println("Conversion error:", err)
-				} else {
-					fmt.Println("parsed successfuly as:", theInt)
-				}
-
-				// reverse operation: vn = theInt - acc
-				// reverse operation: vn - theInt = -1 * acc
-				// (vn - theInt) * -1 = acc
-				for _, vn := range validNumbers {
-					newValidNumbers = append(newValidNumbers, (vn - theInt) * -1)
-				}
-			}
-
-			slices.Sort(newValidNumbers)
-			newValidNumbers = slices.Compact(newValidNumbers)
-			validNumbers = newValidNumbers
-
+			out = append(out, v)
 		}
-	
-		i--
-		fmt.Printf("\n\n")
 	}
-
-	return validNumbers
+	return out
 }
 
-
-func condition_met(acc int, comparator string, comparandInt int) bool {
-	var conditionMet bool
-
-	switch comparator {
-	case ">":
-		conditionMet = (acc > comparandInt)
-	case "<":
-		conditionMet = (acc < comparandInt)
+// preimage of the set S under one instruction, i.e. all "before" values a
+// such that running the instruction on a lands in S.
+func applyInstrReverse(in instr, S []iv) []iv {
+	if in.cond == 0 {
+		if in.subtract {
+			return merge(reflect(S, in.x))
+		}
+		return merge(shift(S, -in.x))
 	}
 
-	return conditionMet
-}
-
-func process_line(acc int, line string) int {
-	fmt.Println("processing line", line, "acc=", acc)
-
-	if strings.Contains(line, "if") {
-		parts := strings.Split(line, " if ")
-		if len(parts) < 2 {
-			panic("bad line")
+	// conditional: split into the "condition met" and "condition not met" branches
+	if in.cond == '<' {
+		if in.subtract {
+			// X - acc < c  =>  acc > X - c
+			part1 := clipAtMost(reflect(S, in.x), in.c-1)
+			// pass-through: acc >= c and acc in S
+			part2 := clipAtLeast(S, in.c)
+			return merge(append(part1, part2...))
 		}
-
-		operation := parts[0]
-		condition := parts[1]
-		fmt.Println("parsed as conditional with condition=", condition, "operation=", operation)
-
-		conditionParts := strings.Split(condition, " ")
-		if len(conditionParts) < 3 {
-			panic("bad condition")
-		}
-		comparator, comparandInt := parse_condition(condition)
-
-		var conditionMet = condition_met(acc, comparator, comparandInt)
-
-		if conditionMet {
-			fmt.Println("condition", condition, "met")
-			acc = process_line(acc, operation)
-			return acc
-		} else {
-			fmt.Println("condition", condition, "not met")
-		}
-	} else {
-		parts := strings.Split(line, " = ")
-		operation := parts[1]
-
-		fmt.Println("parsed as non-conditional, want to execute", operation)
-
-		operationParts := strings.Split(operation, " + ")
-		if len(operationParts) > 1 {
-			theInt, err := strconv.Atoi(operationParts[1])
-			if err != nil {
-				fmt.Println("Conversion error:", err)
-			} else {
-				fmt.Println("parsed successfuly as:", theInt)
-			}
-			return acc + theInt
-		}
-
-		operationParts = strings.Split(operation, " - ")
-		if len(operationParts) > 1 {
-			theInt, err := strconv.Atoi(operationParts[0])
-			if err != nil {
-				fmt.Println("Conversion error:", err)
-			} else {
-				fmt.Println("parsed successfuly as:", theInt)
-			}
-			return theInt - acc
-		}
-
-		errMsg := fmt.Sprintf("operation %s didnt match addition or subtraction", operation)
-		panic(errMsg)
+		// acc + X < c  =>  acc < c - X
+		part1 := clipAtMost(shift(S, -in.x), in.c-1)
+		part2 := clipAtLeast(S, in.c)
+		return merge(append(part1, part2...))
 	}
 
-	// wtf
-	return acc
+	// '>'
+	if in.subtract {
+		// X - acc > c  =>  acc < X - c
+		part1 := clipAtLeast(reflect(S, in.x), in.c+1)
+		part2 := clipAtMost(S, in.c)
+		return merge(append(part1, part2...))
+	}
+	// acc + X > c  =>  acc > c - X
+	part1 := clipAtLeast(shift(S, -in.x), in.c+1)
+	part2 := clipAtMost(S, in.c)
+	return merge(append(part1, part2...))
 }
 
 func main() {
-	// 1. Open the file
-	file, err := os.Open("input")
+	file, err := os.Open("orig-input")
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Ensure the file closes when the function exits
 	defer file.Close()
 
-	// 2. Create a new Scanner
+	var lines []string
 	scanner := bufio.NewScanner(file)
-
-	lines := make([]string, 0)
-
-	// 3. Loop through each line
 	for scanner.Scan() {
-		line := scanner.Text() // Get the line as a string (newline stripped)
-		//fmt.Println(line)
-		lines = append(lines, line)
+		line := strings.TrimSpace(scanner.Text())
+		if line != "" {
+			lines = append(lines, line)
+		}
 	}
-
-	// 4. Check for errors encountered during scanning
 	if err := scanner.Err(); err != nil {
 		log.Fatal(err)
 	}
 
-	desiredEndValue := 2026
-	possibleInts := reverse_lines(lines, desiredEndValue)
+	instrs := make([]instr, 0, len(lines))
+	for _, line := range lines {
+		instrs = append(instrs, parseInstr(line))
+	}
 
-	fmt.Printf("there are %d possible integers: %+v", len(possibleInts), possibleInts)
+	// S starts as the target value at the "end" of the program
+	S := []iv{{2026, 2026}}
+
+	for i := len(instrs) - 1; i >= 0; i-- {
+		S = applyInstrReverse(instrs[i], S)
+	}
+
+	var count int64
+	for _, v := range S {
+		count += v.hi - v.lo + 1
+	}
+	fmt.Println("number of valid location IDs:", count)
 }
