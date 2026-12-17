@@ -46,142 +46,6 @@ type Room struct {
 	MovesLeftRight int
 }
 
-func a_star_on_recursive_representation(graphData []string, start Side, end Side) int {
-	//fmt.Println("starting A* algorithm on:")
-	//printGraph(graphData)
-
-	startingCoord := recursive_find_doorway(graphData, start)
-	endingCoord := recursive_find_doorway(graphData, end)
-
-	//fmt.Println("starting at", startingCoord, "ending at", endingCoord)
-
-	// to be evaluated
-	openList := []Coordinate{startingCoord}
-
-	// parent points to child
-	history := make(map[Coordinate]Coordinate)
-
-	// currently known cost of the cheapest path from start to this coord
-	gScore := make(map[Coordinate]float64, 0)
-	gScore[startingCoord] = 0
-
-	// f[n] = g[n] + h[n]
-	// fScore is our current best guess as to how cheap a path could be from start to finish
-	// if it goes through n.
-	fScore := make(map[Coordinate]float64, 0)
-	fScore[startingCoord] = manhattanDistance(startingCoord, endingCoord)
-
-	for len(openList) > 0 {
-		lowestFscore := setDefault(fScore, openList[0], math.Inf(1))
-		lowestIndex := 0
-
-		// find the lowest f score
-		for i, coord := range openList {
-			if setDefault(fScore, coord, math.Inf(1)) < lowestFscore {
-				lowestFscore = fScore[coord]
-				lowestIndex = i
-			}
-		}
-
-		coord := openList[lowestIndex]
-		//fmt.Println("evaluating", coord)
-		if coord == endingCoord {
-			path := reconstructPath(history, coord)
-			//fmt.Printf("%+v", path)
-			return len(path) - 1
-		}
-
-		openList = slices.Delete(openList, lowestIndex, lowestIndex+1)
-
-		neighbors := getNeighbors(graphData, coord)
-		//fmt.Println("neighbors for", coord)
-		//fmt.Printf("%+v\n\n", neighbors)
-
-		for _, neighbor := range neighbors {
-			costToMove := // no longer just 1
-			tentativeGscore := setDefault(gScore, coord, math.Inf(1)) + 1 // always costs 1 instruction to move
-			actualNeighborScore := setDefault(gScore, neighbor, math.Inf(1))
-			//fmt.Println("evaluating neighbor from", coord, "neighbor=", neighbor, "tentativeGscore=", tentativeGscore, "actualGscore=", actualNeighborScore)
-			if tentativeGscore < actualNeighborScore {
-				//fmt.Println("found shorter route to", neighbor, "with g score=", tentativeGscore)
-
-				history[neighbor] = coord
-				heuristicCost := manhattanDistance(neighbor, endingCoord)
-				gScore[neighbor] = tentativeGscore
-				fScore[neighbor] = tentativeGscore + heuristicCost
-
-				if !slices.Contains(openList, neighbor) {
-					//fmt.Println("adding to open list:", neighbor)
-					openList = append(openList, neighbor)
-				}
-			} else {
-				//fmt.Println("no shorter route: ", tentativeGscore, actualNeighborScore)
-			}
-		}
-	}
-
-	//path := reconstructPath(history, lastCoord)
-	//fmt.Printf("%+v", path)
-	//panic("got to the end?")
-
-	return 0
-}
-
-
-func output_coords(input Coordinate, roomSize int) Coordinate {
-	outputCoord := Coordinate{X: (input.X * roomSize), Y: (input.Y * roomSize)}
-    return outputCoord
-}
-
-func writeRegion(outputGraph []string, regionToWrite []string, shift Coordinate) {
-	fmt.Println("we'd like to write a region that is", len(regionToWrite), "square to shift", shift)
-
-	for sourceY := 0; sourceY < len(regionToWrite[0]); sourceY++ {
-		targetY := sourceY + shift.Y
-
-		r := []rune(outputGraph[targetY])
-		for sourceX := 0; sourceX < len(regionToWrite[0]); sourceX++ {
-			targetX := sourceX + shift.X
-
-			r[targetX] = rune(regionToWrite[sourceY][sourceX])
-		}
-		s := string(r)
-		outputGraph[targetY] = s
-	}
-}
-
-func recursively_expand(initialRecursiveRoom []string, rooms map[string]Room, expansionFactor int) []string {
-	size := len(initialRecursiveRoom) * expansionFactor
-	newMap := make([]string, 0, size)
-	for y := 0; y < size; y++ {
-		newMap = append(newMap, strings.Repeat(" ", size))
-	}
-	
-	for x := 0; x < len(initialRecursiveRoom[0]); x++ {
-		for y := 0; y < len(initialRecursiveRoom); y++ {
-			recursiveChar := string(initialRecursiveRoom[y][x])
-			fmt.Println("expanding: the char found is", recursiveChar)
-
-			iCoord := Coordinate{X: x, Y: y}
-			oCoords := output_coords(iCoord, expansionFactor)
-
-			room, ok := rooms[recursiveChar]
-			if !ok {
-				panic("wtf")
-			}
-
-			regionToWrite := room.RecursiveRepresentation
-			if len(regionToWrite) == 0 {
-				panic("region to write is empty!")
-			}
-
-			writeRegion(newMap, room.RecursiveRepresentation, oCoords)
-		}
-	}
-
-	return newMap
-}
-
 func printGraph(graphData []string) {
 	for _, line := range graphData {
 		fmt.Println(line)
@@ -228,55 +92,54 @@ func reconstructPath(history map[Coordinate]Coordinate, current Coordinate) []Co
 	return path
 }
 
-func recursive_find_doorway(graphData []string, on Side) *Coordinate {
+func find_doorways_recursive_representation(graphData []string, rooms map[string]Room, on Side) []Coordinate {
+	doorways := make([]Coordinate, 0)
+
 	switch on {
 	case Top:
 		y := 0
 		for x := 0; x < len(graphData[y]); x++ {
-			c := graphData[y][x]
-
-			mundaneRepresentation = rooms[string(c)].MundaneRepresentation
-			newCoord := find_doorway(mundaneRepresentation, on)
-			if newCoord != nil {
-				return newCoord
+			c := string(graphData[y][x])
+			// this is a room name now, so check its MovesTop...
+			r := rooms[c]
+			if r.MovesTopBottom != 0 || r.MovesTopLeft != 0 || r.MovesTopRight != 0 {
+				newCoord := Coordinate{X: x, Y: y}
+				doorways = append(doorways, newCoord)
 			}
 		}
 	case Left:
 		x := 0
 		for y := 0; y < len(graphData); y++ {
-			c := graphData[y][x]
-
-			mundaneRepresentation = rooms[string(c)].MundaneRepresentation
-			newCoord := find_doorway(mundaneRepresentation, on)
-			if newCoord != nil {
-				return newCoord
+			c := string(graphData[y][x])
+			r := rooms[c]
+			if r.MovesTopLeft != 0 || r.MovesBottomLeft == 0 || r.MovesLeftRight != 0 {
+				newCoord := Coordinate{X: x, Y: y}
+				doorways = append(doorways, newCoord)
 			}
 		}
 	case Right:
 		x := len(graphData[0]) - 1
 		for y := 0; y < len(graphData); y++ {
-			c := graphData[y][x]
-
-			mundaneRepresentation = rooms[string(c)].MundaneRepresentation
-			newCoord := find_doorway(mundaneRepresentation, on)
-			if newCoord != nil {
-				return newCoord
+			c := string(graphData[y][x])
+			r := rooms[c]
+			if r.MovesTopRight != 0 || r.MovesBottomRight == 0 || r.MovesLeftRight != 0 {
+				newCoord := Coordinate{X: x, Y: y}
+				doorways = append(doorways, newCoord)
 			}
 		}
 	case Bottom:
 		y := len(graphData) - 1
 		for x := 0; x < len(graphData[y]); x++ {
-			c := graphData[y][x]
-
-			mundaneRepresentation = rooms[string(c)].MundaneRepresentation
-			newCoord := find_doorway(mundaneRepresentation, on)
-			if newCoord != nil {
-				return newCoord
+			c := string(graphData[y][x])
+			r := rooms[c]
+			if r.MovesTopBottom != 0 || r.MovesBottomRight == 0 || r.MovesBottomLeft != 0 {
+				newCoord := Coordinate{X: x, Y: y}
+				doorways = append(doorways, newCoord)
 			}
 		}
 	}
 
-	return nil
+	return doorways
 }
 
 func find_doorway(graphData []string, on Side) *Coordinate {
@@ -322,12 +185,92 @@ func find_doorway(graphData []string, on Side) *Coordinate {
 	panic("invalid side")
 }
 
+func a_star_on_recursive_representation(graphData []string, lowerRooms map[string]Room, start Side, end Side) int {
+	startingCoord := find_doorways_recursive_representation(graphData, lowerRooms, start)
+	endingCoord := find_doorways_recursive_representation(graphData, lowerRooms, end)
+
+	//fmt.Println("starting at", startingCoord, "ending at", endingCoord)
+
+	// to be evaluated
+	openList := []Coordinate{startingCoord}
+
+	// parent points to child
+	history := make(map[Coordinate]Coordinate)
+
+	// currently known cost of the cheapest path from start to this coord
+	gScore := make(map[Coordinate]float64, 0)
+	for _, sc := range startingCoord {
+		gScore[sc] = 0
+	}
+
+	// f[n] = g[n] + h[n]
+	// fScore is our current best guess as to how cheap a path could be from start to finish
+	// if it goes through n.
+	fScore := make(map[Coordinate]float64, 0)
+	fScore[startingCoord] = manhattanDistance(startingCoord, endingCoord)
+
+	for len(openList) > 0 {
+		lowestFscore := setDefault(fScore, openList[0], math.Inf(1))
+		lowestIndex := 0
+
+		// find the lowest f score
+		for i, coord := range openList {
+			if setDefault(fScore, coord, math.Inf(1)) < lowestFscore {
+				lowestFscore = fScore[coord]
+				lowestIndex = i
+			}
+		}
+
+		coord := openList[lowestIndex]
+		//fmt.Println("evaluating", coord)
+		if coord == endingCoord {
+			path := reconstructPath(history, coord)
+			//fmt.Printf("%+v", path)
+			return len(path) - 1
+		}
+
+		openList = slices.Delete(openList, lowestIndex, lowestIndex+1)
+
+		neighbors := getNeighbors(graphData, coord)
+		//fmt.Println("neighbors for", coord)
+		//fmt.Printf("%+v\n\n", neighbors)
+
+		for _, neighbor := range neighbors {
+			tentativeGscore := setDefault(gScore, coord, math.Inf(1)) + 1 // always costs 1 instruction to move
+			actualNeighborScore := setDefault(gScore, neighbor, math.Inf(1))
+			//fmt.Println("evaluating neighbor from", coord, "neighbor=", neighbor, "tentativeGscore=", tentativeGscore, "actualGscore=", actualNeighborScore)
+			if tentativeGscore < actualNeighborScore {
+				//fmt.Println("found shorter route to", neighbor, "with g score=", tentativeGscore)
+
+				history[neighbor] = coord
+				heuristicCost := manhattanDistance(neighbor, endingCoord)
+				gScore[neighbor] = tentativeGscore
+				fScore[neighbor] = tentativeGscore + heuristicCost
+
+				if !slices.Contains(openList, neighbor) {
+					//fmt.Println("adding to open list:", neighbor)
+					openList = append(openList, neighbor)
+				}
+			} else {
+				//fmt.Println("no shorter route: ", tentativeGscore, actualNeighborScore)
+			}
+		}
+	}
+
+	//path := reconstructPath(history, lastCoord)
+	//fmt.Printf("%+v", path)
+	//panic("got to the end?")
+
+	return 0
+
+}
+
 func a_star(graphData []string, start Side, end Side) int {
 	//fmt.Println("starting A* algorithm on:")
 	//printGraph(graphData)
 
-	startingCoord := find_doorway(graphData, start)
-	endingCoord := find_doorway(graphData, end)
+	startingCoord := *find_doorway(graphData, start)
+	endingCoord := *find_doorway(graphData, end)
 
 	//fmt.Println("starting at", startingCoord, "ending at", endingCoord)
 
@@ -449,7 +392,10 @@ func main() {
 	// 2. Create a new Scanner
 	scanner := bufio.NewScanner(file)
 
-	rooms := make(map[string]Room, 0)
+	baseRooms := make(map[string]Room, 0)
+	allRooms := make(map[int]map[string]Room, 0)
+
+	allRooms[0] = baseRooms
 
 	var add_room = func(name string, recursive []string, mundane []string) {
 		if strings.TrimSpace(name) != "" {
@@ -472,7 +418,7 @@ func main() {
 			r.MovesBottomRight = a_star(r.MundaneRepresentation, Bottom, Right)
 			r.MovesLeftRight = a_star(r.MundaneRepresentation, Left, Right)
 
-			rooms[name] = r
+			baseRooms[name] = r
 		}
 	}
 
@@ -539,9 +485,12 @@ func main() {
 
 	add_room(currentName, recursiveLines, mundaneLines)
 
-	//fmt.Printf("%+v", rooms)
+	//fmt.Printf("%+v", baseRooms)
 
-	for name, room := range rooms {
+	firstLayer := make(map[string]Room, 0)
+	allRooms[1] = firstLayer
+
+	for name, room := range baseRooms {
 		fmt.Println("Room ", name)
 		fmt.Println("Mundane Representation:")
 		printGraph(room.MundaneRepresentation)
@@ -552,21 +501,14 @@ func main() {
 		fmt.Println("Moves Bottom <-> Left", room.MovesBottomLeft)
 		fmt.Println("Moves Bottom <-> Right", room.MovesBottomRight)
 		fmt.Println("Moves Left <-> Right", room.MovesLeftRight)
+
+		output := room.RecursiveRepresentation
+
+		movesTopLeft := a_star_on_recursive_representation(output, baseRooms, Top, Left)
+		movesTopRight := a_star_on_recursive_representation(output, baseRooms, Top, Right)
+		movesTopBottom := a_star_on_recursive_representation(output, baseRooms, Top, Bottom)
+		movesBottomLeft := a_star_on_recursive_representation(output, baseRooms, Bottom, Left)
+		movesBottomRight := a_star_on_recursive_representation(output, baseRooms, Top, Right)
+		movesLeftRight := a_star_on_recursive_representation(output, baseRooms, Left, Right)
 	}
-
-	output := rooms["T"].RecursiveRepresentation
-	expansionFactor := len(output)
-	for i := 0; i < 8; i++ {
-		output = recursively_expand(output, rooms, expansionFactor)
-
-		fmt.Println("we have expanded", i+1, "times")
-		for _, line := range output {
-			fmt.Println(line)
-		}
-	}
-	//output = mundanify_expanded_graph(output)
-
-	//for _, line := range output {
-		//fmt.Println(line)
-	//}
 }
