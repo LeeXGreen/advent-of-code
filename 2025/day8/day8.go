@@ -13,9 +13,9 @@ import (
 )
 
 type Coordinate struct {
-	x float64
-	y float64
-	z float64
+	x int
+	y int
+	z int
 }
 
 type Point struct {
@@ -28,12 +28,12 @@ type Pair struct {
 	one Point
 	two Point
 
-	distance float64
+	distance  float64
 	connected bool
 }
 
 func makePoints(lines []string) []Point {
- 	points := make([]Point, 0, len(lines))
+	points := make([]Point, 0, len(lines))
 	for _, line := range lines {
 		parts := strings.Split(line, ",")
 
@@ -64,34 +64,33 @@ func makePoints(lines []string) []Point {
 }
 
 /*
-
 A linear expected time randomized algorithm of Rabin (1976), modified slightly by Richard Lipton to make its analysis easier,
 proceeds as follows, on an input set S consisting of n points in a k -dimensional Euclidean space:
 
-1. Select n pairs of points uniformly at random, with replacement, and let d be the minimum distance of the selected pairs.
-2. Round the input points to a square grid of points whose size (the separation between adjacent grid points) is d,
-   and use a hash table to collect together pairs of input points that round to the same grid point.
-3. For each input point, compute the distance to all other inputs that either round to the same grid point or to another grid point
-   within the Moore neighborhood of 3^k − 1 surrounding grid points.
-4. Return the smallest of the distances computed throughout this process.
+ 1. Select n pairs of points uniformly at random, with replacement, and let d be the minimum distance of the selected pairs.
+ 2. Round the input points to a square grid of points whose size (the separation between adjacent grid points) is d,
+    and use a hash table to collect together pairs of input points that round to the same grid point.
+ 3. For each input point, compute the distance to all other inputs that either round to the same grid point or to another grid point
+    within the Moore neighborhood of 3^k − 1 surrounding grid points.
+ 4. Return the smallest of the distances computed throughout this process.
 
 The algorithm will always correctly determine the closest pair, because it maps any pair closer than distance d to the same
 grid point or to adjacent grid points. The uniform sampling of pairs in the first step of the algorithm (compared to a
 different method of Rabin for sampling a similar number of pairs) simplifies the proof that the expected number of distances
 computed by the algorithm is linear.
-
 */
 func closestTwoPointsNotYetConnected(points []Point, fastConnections map[Point][]Point) Pair {
 	//1. Select n pairs of points uniformly at random, with replacement, and let d be the minimum distance of the selected pairs.
-    size := len(points)
+	size := len(points)
 	pairs := nRandomPairs(points, size)
 	//fmt.Println("selected", size, "random pairs:", pairs)
-	minDistance := setDistanceReturnMinimum(pairs)
+	minDistance := setDistanceReturnMinimumSquared(pairs)
+	gridSize := int(math.Floor(math.Sqrt(minDistance)))
 	//fmt.Println("min distance among these pairs was", minDistance)
 
 	//2. Round the input points to a square grid of points whose size (the separation between adjacent grid points) is d,
-    //   and use a hash table to collect together pairs of input points that round to the same grid point.
-	rounded := roundPoints(points, minDistance)
+	//   and use a hash table to collect together pairs of input points that round to the same grid point.
+	rounded := roundPoints(points, gridSize)
 
 	ht := make(map[Coordinate][]Point, 0)
 	for i, point := range points {
@@ -102,7 +101,7 @@ func closestTwoPointsNotYetConnected(points []Point, fastConnections map[Point][
 	}
 
 	//3. For each input point, compute the distance to all other inputs that either round to the same grid point or to another grid point
-    //   within the Moore neighborhood of 3^k − 1 surrounding grid points.
+	//   within the Moore neighborhood of 3^k − 1 surrounding grid points.
 	minSeen := math.Inf(1)
 	var minPair Pair
 
@@ -112,14 +111,14 @@ func closestTwoPointsNotYetConnected(points []Point, fastConnections map[Point][
 		roundedPoint := rounded[i]
 		toCalculate = append(toCalculate, roundedPoint)
 
-		neighbors := gridNeighbors(roundedPoint, minDistance)
+		neighbors := gridNeighbors(roundedPoint, gridSize)
 		for _, neighbor := range neighbors {
 			toCalculate = append(toCalculate, neighbor)
 		}
 
 		for _, roundedPointToCalculate := range toCalculate {
 			realPoints := ht[roundedPointToCalculate]
-			RealPoint:
+		RealPoint:
 			for _, rp := range realPoints {
 				if inputPoint == rp {
 					continue RealPoint
@@ -131,7 +130,7 @@ func closestTwoPointsNotYetConnected(points []Point, fastConnections map[Point][
 					}
 				}
 
-				distance := inputPoint.distanceTo(rp)
+				distance := inputPoint.distanceSquaredTo(rp)
 				if distance < minSeen {
 					minSeen = distance
 					minPair = Pair{one: inputPoint, two: rp, distance: distance}
@@ -143,7 +142,7 @@ func closestTwoPointsNotYetConnected(points []Point, fastConnections map[Point][
 	return minPair
 }
 
-func roundPoints(points []Point, gridSize float64) []Coordinate {
+func roundPoints(points []Point, gridSize int) []Coordinate {
 	roundedPoints := make([]Coordinate, len(points))
 	for _, point := range points {
 		// for each point, round its x, y, and z values to the closest multiple of gridSize
@@ -158,26 +157,27 @@ func roundPoints(points []Point, gridSize float64) []Coordinate {
 	return roundedPoints
 }
 
-func roundToGridSize(value int, gridSize float64) float64 {
-	ratio := float64(value) / gridSize
-	integerPart, fractionalPart := math.Modf(ratio)
-	if fractionalPart > 0.5 {
-		return (integerPart+1) * gridSize
+func roundToGridSize(value int, gridSize int) int {
+	downDiff := value % gridSize
+	upDiff := gridSize - downDiff
+
+	if upDiff > downDiff {
+		return value - downDiff
 	} else {
-		return (integerPart) * gridSize
+		return value + upDiff
 	}
 }
 
-func gridNeighbors(coordinate Coordinate, gridSize float64) []Coordinate {
-	neighbors := make([]Coordinate, 26)	
+func gridNeighbors(coordinate Coordinate, gridSize int) []Coordinate {
+	neighbors := make([]Coordinate, 26)
 
 	leftX := coordinate.x - gridSize
 	rightX := coordinate.x + gridSize
 	topY := coordinate.y + gridSize
 	bottomY := coordinate.y - gridSize
 
-	xVals := []float64{leftX, coordinate.x, rightX}
-	yVals := []float64{topY, coordinate.y, bottomY}
+	xVals := []int{leftX, coordinate.x, rightX}
+	yVals := []int{topY, coordinate.y, bottomY}
 
 	// nine above us
 	aboveZ := coordinate.z + gridSize
@@ -214,7 +214,7 @@ func nRandomPairs(points []Point, n int) []Pair {
 
 	for i := 0; i < n; i++ {
 		randomIndex := rand.IntN(len(points))
-		secondRandomIndex := rand.IntN(len(points)-1)
+		secondRandomIndex := rand.IntN(len(points) - 1)
 
 		if secondRandomIndex >= randomIndex {
 			// bump it up by one to avoid collision
@@ -228,11 +228,11 @@ func nRandomPairs(points []Point, n int) []Pair {
 	return pairs
 }
 
-func setDistanceReturnMinimum(pairs []Pair) float64 {
+func setDistanceReturnMinimumSquared(pairs []Pair) float64 {
 	minSeen := math.Inf(1)
 
 	for _, pair := range pairs {
-		d := pair.one.distanceTo(pair.two)
+		d := pair.one.distanceSquaredTo(pair.two)
 		pair.distance = d
 		if d < minSeen {
 			minSeen = d
@@ -242,13 +242,13 @@ func setDistanceReturnMinimum(pairs []Pair) float64 {
 	return minSeen
 }
 
-func (p Point) distanceTo(other Point) float64 {
+func (p Point) distanceSquaredTo(other Point) float64 {
 	xDiff := p.x - other.x
 	yDiff := p.y - other.y
 	zDiff := p.z - other.z
 
-	distSq := float64(xDiff * xDiff + yDiff * yDiff + zDiff * zDiff)
-	return math.Sqrt(distSq)
+	distSq := float64(xDiff*xDiff + yDiff*yDiff + zDiff*zDiff)
+	return distSq
 }
 
 func findExistingCircuit(point Point, existingCircuits [][]Point) int {
@@ -263,16 +263,12 @@ func findExistingCircuit(point Point, existingCircuits [][]Point) int {
 	return -1
 }
 
-func findCircuits(existingConnections []Pair, points []Point) map[int]int {
-	//fmt.Println("attempting to find circuits with", len(existingConnections) / 2, "connections")
-
-	histogram := make(map[int]int, 0)
-	circuits := make([][]Point, 0)
-
+func findCircuits(newConnections []Pair, circuits [][]Point, points []Point) [][]Point {
 	// each connection either forms a new circuit, or adds to an existing circuit
-	for i := 0; i < len(existingConnections); i += 2 {
-		ec := existingConnections[i]
-		fmt.Println("examining", ec)
+	// only process forward connections (skip reversed pairs)
+	for i := 0; i < len(newConnections); i += 2 {
+		ec := newConnections[i]
+		//fmt.Println("examining", ec)
 
 		ecOneIndex := findExistingCircuit(ec.one, circuits)
 		ecTwoIndex := findExistingCircuit(ec.two, circuits)
@@ -281,10 +277,10 @@ func findCircuits(existingConnections []Pair, points []Point) map[int]int {
 
 		if ecOneIndex == ecTwoIndex && ecOneIndex >= 0 {
 			// this is just the reversed version of a connection we already have
-			fmt.Println("skipping because both are already in", ecOneIndex)
+			//fmt.Println("skipping because both are already in", ecOneIndex)
 		} else if ecOneIndex == -1 && ecTwoIndex == -1 {
 			// new circuit
-			fmt.Println("creating new circuit from", ec)
+			//fmt.Println("creating new circuit from", ec)
 
 			points := []Point{ec.one, ec.two}
 			circuits = append(circuits, points)
@@ -293,43 +289,59 @@ func findCircuits(existingConnections []Pair, points []Point) map[int]int {
 			winner := min(ecOneIndex, ecTwoIndex)
 			loser := max(ecOneIndex, ecTwoIndex)
 
-			fmt.Println("found two existing circuits", ecOneIndex, ecTwoIndex, "winner is", winner, "loser is", loser)
+			//fmt.Println("found two existing circuits", ecOneIndex, ecTwoIndex, "winner is", winner, "loser is", loser)
 
 			loserCircuit := circuits[loser]
-			circuits := slices.Delete(circuits, loser, loser+1)
+			circuits = slices.Delete(circuits, loser, loser+1)
 
-			fmt.Println("after delete:", circuits)
+			//fmt.Println("after delete:", circuits)
 
 			for _, pt := range loserCircuit {
-				fmt.Println("adding", pt, "to circuit at index", winner)
+				//fmt.Println("adding", pt, "to circuit at index", winner)
 				circuits[winner] = append(circuits[winner], pt)
 			}
 		} else if ecOneIndex >= 0 && ecTwoIndex == -1 {
-			fmt.Println("adding", ec.two, "to circuit with index", ecOneIndex)
+			//fmt.Println("adding", ec.two, "to circuit with index", ecOneIndex)
 			// add to existing circuit
 			circuits[ecOneIndex] = append(circuits[ecOneIndex], ec.two)
 		} else if ecOneIndex == -1 && ecTwoIndex >= 0 {
 			// add to existing circuit
-			fmt.Println("adding", ec.one, "to circuit with index", ecTwoIndex)
+			//fmt.Println("adding", ec.one, "to circuit with index", ecTwoIndex)
 			circuits[ecTwoIndex] = append(circuits[ecTwoIndex], ec.one)
 		}
-	
-		fmt.Println("after this round:", circuits)
-		fmt.Println("\n")
+
+		//fmt.Println("after this round:", circuits)
+		//fmt.Println("\n")
 	}
 
-	fmt.Println("after all reconstruction:", circuits)
+	// filter out empty circuits
+	circuits = slices.DeleteFunc(circuits, func(c []Point) bool {
+		return len(c) == 0
+	})
+
+	//fmt.Println("after all reconstruction:", circuits)
+
+	return circuits
+
+}
+
+func buildMinimalHistogram(circuits [][]Point) map[int]int {
+	histogram := make(map[int]int, 0)
 
 	for _, c := range circuits {
 		size := len(c)
 		histogram[size]++
 	}
 
+	return histogram
+}
+
+func fillOutHistogram(histogram map[int]int, circuits [][]Point, points []Point) map[int]int {
 	// find every point not represented in a circuit -- it's a single-node circuit
 	for _, pt := range points {
 		foundPoint := false
 
-		PointInCircuit:
+	PointInCircuit:
 		for _, c := range circuits {
 			for _, cpt := range c {
 				if pt == cpt {
@@ -345,6 +357,31 @@ func findCircuits(existingConnections []Pair, points []Point) map[int]int {
 	}
 
 	return histogram
+}
+
+func print_at_step_n(histogram map[int]int) {
+	// Part 1: find the three largest circuits and multiply their sizes
+
+	sizes := make([]int, 0)
+	for size, count := range histogram {
+		for i := 0; i < count; i++ {
+			sizes = append(sizes, size)
+		}
+	}
+
+	// Sort sizes in descending order
+	for i := 0; i < len(sizes)-1; i++ {
+		for j := i + 1; j < len(sizes); j++ {
+			if sizes[j] > sizes[i] {
+				sizes[i], sizes[j] = sizes[j], sizes[i]
+			}
+		}
+	}
+
+	if len(sizes) >= 3 {
+		product := sizes[0] * sizes[1] * sizes[2]
+		fmt.Printf("Part 1: %d * %d * %d = %d\n", sizes[0], sizes[1], sizes[2], product)
+	}
 }
 
 func main() {
@@ -376,26 +413,47 @@ func main() {
 
 	fastConnections := make(map[Point][]Point, 0)
 
-	for i := 0; i < 1000; i++ {
+	topEndStr := strings.TrimSpace(os.Args[2])
+	topEnd, err := strconv.Atoi(topEndStr)
+	if err != nil {
+		fmt.Println("Conversion error:", err)
+	}
+
+	circuits := make([][]Point, 0)
+
+	for i := 0; ; i++ {
 		pairOfPoints := closestTwoPointsNotYetConnected(points, fastConnections)
-		fmt.Println("closest two points:", pairOfPoints.one, pairOfPoints.two)
+		//fmt.Println("closest two points:", pairOfPoints.one, pairOfPoints.two)
+
+		newConnections := make([]Pair, 0)
 
 		pairOfPoints.connected = true
 		existingConnections = append(existingConnections, pairOfPoints)
 		prevPoints := fastConnections[pairOfPoints.one]
 		prevPoints = append(prevPoints, pairOfPoints.two)
 		fastConnections[pairOfPoints.one] = prevPoints
+		newConnections = append(newConnections, pairOfPoints)
 
 		reversePair := Pair{one: pairOfPoints.two, two: pairOfPoints.one, connected: true, distance: pairOfPoints.distance}
 		existingConnections = append(existingConnections, reversePair)
 		prevPoints = fastConnections[pairOfPoints.two]
 		prevPoints = append(prevPoints, pairOfPoints.one)
 		fastConnections[pairOfPoints.two] = prevPoints
+		newConnections = append(newConnections, reversePair)
 
-		circuits := findCircuits(existingConnections, points)
-		fmt.Println(circuits)
-		fmt.Println("\n")
+		circuits = findCircuits(newConnections, circuits, points)
+
+		histogram := buildMinimalHistogram(circuits)
+		if histogram[len(points)] == 1 {
+			fmt.Println("joined all nodes into one large circuit, last pair joined was", pairOfPoints)
+			os.Exit(0)
+		}
+
+		if i%10 == 0 {
+			fmt.Printf("%+v\n", histogram)
+		}
+		if i == topEnd-1 {
+			print_at_step_n(histogram)
+		}
 	}
-
-	fmt.Println("existing connections:", existingConnections)
 }
