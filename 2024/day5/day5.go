@@ -46,6 +46,21 @@ type Pair struct {
 	after int
 }
 
+func reorder_to_be_legal(ints []int, dictionary map[Pair]bool) []int {
+	for i := 0; i < len(ints); i++ {
+		for j := i+1; j < len(ints); j++ {
+			pair := Pair{before: ints[i], after: ints[j]}
+			_, haveRule := dictionary[pair]
+			if !haveRule {
+				ints[j] = pair.before
+				ints[i] = pair.after
+			}
+		}
+	}
+
+	return ints
+}
+
 func main() {
 	// 1. Open the file
 	fn := os.Args[1]
@@ -113,11 +128,13 @@ func main() {
 	fmt.Println("all: %+v", dictionary)
 
 	sum := 0
+	part_two_sum := 0
 
-	line:
 	for _, manualLine := range manualLines {
 		fmt.Println("checking", manualLine)
 		ints := split_and_parse(manualLine)	 
+
+		valid := true
 
 		for i := 0; i < len(ints); i++ {
 			for j := i+1; j < len(ints); j++ {
@@ -125,16 +142,25 @@ func main() {
 				_, haveRule := dictionary[pair]
 				if !haveRule {
 					// invalid
-					continue line
+					valid = false
 				}
 			}
 		}
 
-		// valid
-		middleIndex := len(ints) / 2
-		middleNumber := ints[middleIndex]
-		sum += middleNumber
+		if valid {
+			// valid
+			middleIndex := len(ints) / 2
+			middleNumber := ints[middleIndex]
+			sum += middleNumber
+		} else {
+			newInts := reorder_to_be_legal(ints, dictionary)
+
+			middleIndex := len(newInts) / 2
+			middleNumber := ints[middleIndex]
+			part_two_sum += middleNumber
+		}
 	}
 
-	fmt.Println("middle number sum is", sum)
+	fmt.Println("part 1 middle number sum is", sum)
+	fmt.Println("part 2 middle number sum is", part_two_sum)
 }
