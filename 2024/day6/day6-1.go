@@ -13,6 +13,7 @@ import (
 )
 
 type Direction int
+
 const (
 	North Direction = iota
 	East
@@ -42,13 +43,13 @@ func find_guard(lines []string) (int, int) {
 func apply_direction(x, y int, dir Direction) (int, int) {
 	switch dir {
 	case North:
-		return x, y-1
+		return x, y - 1
 	case East:
-		return x+1, y
+		return x + 1, y
 	case South:
-		return x, y+1
+		return x, y + 1
 	case West:
-		return x-1, y
+		return x - 1, y
 	}
 
 	panic("invalid direction")
@@ -130,7 +131,6 @@ func main() {
 	}
 
 	var visitedYMap map[int]bool
-	
 
 	for _, visitedYMap = range visited {
 		for _, _ = range visitedYMap {
