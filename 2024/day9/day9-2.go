@@ -62,7 +62,7 @@ func defrag_part2(diskLocations []DiskLocation) {
 		}
 
 		fileNo := diskLocations[rightPtr].fileNo
-		if float64(fileNo) > lastSeen {
+		if float64(fileNo) >= lastSeen {
 			//we must be looking at one we already compacted, so skip it
 			rightPtr--
 			continue
@@ -87,6 +87,9 @@ func defrag_part2(diskLocations []DiskLocation) {
 			// walk leftPtr up until we find empty space
 			for diskLocations[leftPtr].empty == false {
 				leftPtr++
+				if leftPtr > fileStartPtr {
+					break FileSwap
+				}
 			}
 
 			// figure out how big that empty space is
@@ -117,6 +120,9 @@ func defrag_part2(diskLocations []DiskLocation) {
 				// walk leftPtr up until we find empty space
 				for diskLocations[leftPtr].empty == false {
 					leftPtr++
+					if leftPtr > fileStartPtr {
+						break FileSwap
+					}
 				}
 			}
 		}
